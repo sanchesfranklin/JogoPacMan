@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pac-Man Coop + Power Pellets</title>
+    <style>
+        body {
+            background-color: #111;
+            color: white;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow-y: auto;
+        }
+        h1 { margin-bottom: 5px; }
+        h2 { margin: 10px 0; color: #ffcc00; }
+
+        /* ---- Tela de Configuração ---- */
+        .setup-screen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: #1a1a1a;
+            border: 3px solid #2121de;
+            border-radius: 10px;
+            padding: 25px 35px;
+            margin-top: 10px;
+        }
+        .setup-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+        .setup-group label {
+            margin-bottom: 8px;
+            font-size: 15px;
+            color: #aaa;
+        }
+        .btn-row { display: flex; gap: 10px; }
+        .mode-btn, .ghost-count-btn, #startBtn, #restartBtn {
+            font-family: 'Courier New', Courier, monospace;
+            background: #222;
+            color: white;
+            border: 2px solid #555;
+            border-radius: 6px;
+            padding: 8px 16px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .mode-btn:hover, .ghost-count-btn:hover, #startBtn:hover, #restartBtn:hover {
+            border-color: #ffcc00;
+        }
+        .mode-btn.active, .ghost-count-btn.active {
+            background: #2121de;
+            border-color: #ffcc00;
+            color: #ffcc00;
+        }
+        #startBtn {
+            background: #ffcc00;
+            color: #111;
+            font-weight: bold;
+            padding: 10px 30px;
+            border-color: #ffcc00;
+        }
+        .ghost-legend {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-size: 13px;
+            background: #000;
+            border: 1px solid #333;
+            border-radius: 6px;
+            padding: 10px 15px;
+            margin-bottom: 20px;
+        }
+        .ghost-legend span::before {
+            content: "\25CF";
+            margin-right: 6px;
+        }
+
+        /* ---- Tela do Jogo ---- */
+        #gameArea {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+        }
+        .score-board {
+            display: flex;
+            gap: 50px;
+            font-size: 18px;
+            margin-bottom: 15px;
+        }
+        canvas {
+            border: 4px solid blue;
+            background-color: black;
+        }
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 40px;
+            font-size: 14px;
+        }
+        #restartBtn { margin-top: 18px; }
+    </style>
+</head>
+<body>
+
+    <h1>PAC-MAN</h1>
+
+    <div id="setupScreen" class="setup-screen">
+        <h2>Configurações da Partida</h2>
+
+        <div class="setup-group">
+            <label>Modo de Jogo</label>
+            <div class="btn-row">
+                <button id="btn1p" class="mode-btn active">1 Jogador</button>
+                <button id="btn2p" class="mode-btn">2 Jogadores</button>
+            </div>
+        </div>
+
+        <div class="setup-group">
+            <label>Quantidade de Fantasmas (máx. 4)</label>
+            <div class="btn-row">
+                <button class="ghost-count-btn" data-count="1">1</button>
+                <button class="ghost-count-btn" data-count="2">2</button>
+                <button class="ghost-count-btn" data-count="3">3</button>
+                <button class="ghost-count-btn active" data-count="4">4</button>
+            </div>
+        </div>
+
+        <div class="ghost-legend">
+            <span style="color:#FF0000;">Vermelho</span>
+            <span style="color:#FFB8FF;">Rosa — o mais inteligente</span>
+            <span style="color:#00FFFF;">Azul — esperto</span>
+            <span style="color:#FFA500;">Laranja — o menos inteligente</span>
+        </div>
+
+        <button id="startBtn">Iniciar Jogo</button>
+    </div>
+
+    <div id="gameArea">
+        <div class="score-board">
+            <span style="color: yellow;">P1: <span id="p1Score">0</span></span>
+            <span id="p2ScoreBox" style="color: #00ff00;">P2: <span id="p2Score">0</span></span>
+        </div>
+
+        <canvas id="gameCanvas" width="510" height="510"></canvas>
+
+        <div class="controls">
+            <div><strong style="color: yellow;">Jogador 1:</strong> W, A, S, D</div>
+            <div id="p2Controls"><strong style="color: #00ff00;">Jogador 2:</strong> Setas Direcionais</div>
+        </div>
+
+        <button id="restartBtn">Voltar ao Menu</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        const tileSize = 30;
+        const rowCount = 17;
+        const colCount = 17;
+
+        // Legenda do Mapa:
+        // 1 = Parede, 0 = Pastilha Normal, 3 = Pastilha de Poder, 2 = Vazio (casa dos fantasmas)
+        const initialMap = [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,3,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1],
+            [1,0,1,1,1,0,1,0,1,0,1,0,1,1,1,0,1],
+            [1,0,0,0,0,0,1,0,1,0,1,0,0,0,0,0,1],
+            [1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,0,1,0,1,1,1,1,2,1,1,1,1,0,1,0,1],
+            [1,0,1,0,0,1,2,2,2,2,2,1,0,0,1,0,1],
+            [1,0,1,1,1,1,2,2,2,2,2,1,1,1,1,0,1],
+            [1,0,0,0,0,1,2,2,2,2,2,1,0,0,0,0,1],
+            [1,1,1,0,1,1,1,1,1,1,1,1,1,0,1,1,1],
+            [1,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,1],
+            [1,0,1,0,1,1,1,0,1,0,1,1,1,0,1,0,1],
+            [1,0,0,0,0,0,1,0,1,0,1,0,0,0,0,0,1],
+            [1,0,1,0,1,1,1,0,1,0,1,1,1,0,1,0,1],
+            [1,3,1,0,0,0,0,0,0,0,0,0,0,0,1,3,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ];
+        let map = initialMap.map(row => row.slice());
+
+        // Configurações escolhidas no menu
+        let numPlayers = 1;
+        let numGhosts = 4;
+
+        // Ordem de prioridade ao incluir fantasmas (Vermelho sempre primeiro, igual ao jogo clássico)
+        const ghostOrder = [
+            { ai: "red", normalColor: "#FF0000" },
+            { ai: "pink", normalColor: "#FFB8FF" },
+            { ai: "blue", normalColor: "#00FFFF" },
+            { ai: "orange", normalColor: "#FFA500" }
+        ];
+        const ghostSpawnPoints = [{x:8,y:8},{x:8,y:7},{x:7,y:8},{x:9,y:8}];
+
+        // Estado dos Jogadores
+        let p1, p2, players;
+
+        // Estado dos Fantasmas
+        let ghosts = [];
+
+        let powerModeTimer = 0; // Tempo restante do modo de poder
+        let flashToggle = true; // Para fazer a pastilha (e fantasmas) piscar
+        let mouthToggle = true; // Animação da boca do Pac-Man
+        let gameOver = false;
+        let victory = false;
+        let gameStarted = false;
+
+        // ---------------- Menu de Configuração ----------------
+
+        document.getElementById("btn1p").addEventListener("click", () => {
+            numPlayers = 1;
+            document.getElementById("btn1p").classList.add("active");
+            document.getElementById("btn2p").classList.remove("active");
+        });
+        document.getElementById("btn2p").addEventListener("click", () => {
+            numPlayers = 2;
+            document.getElementById("btn2p").classList.add("active");
+            document.getElementById("btn1p").classList.remove("active");
+        });
+
+        document.querySelectorAll(".ghost-count-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                numGhosts = parseInt(btn.dataset.count, 10);
+                document.querySelectorAll(".ghost-count-btn").forEach(b => b.classList.remove("active"));
+                btn.classList.add("active");
+            });
+        });
+
+        document.getElementById("startBtn").addEventListener("click", () => {
+            document.getElementById("setupScreen").style.display = "none";
+            document.getElementById("gameArea").style.display = "flex";
+            initGame();
+        });
+
+        document.getElementById("restartBtn").addEventListener("click", () => {
+            location.reload();
+        });
+
+        function initGame() {
+            map = initialMap.map(row => row.slice());
+
+            p1 = { x: 3, y: 15, dx: 0, dy: 0, color: "yellow", score: 0, alive: true, active: true };
+            p2 = { x: 13, y: 15, dx: 0, dy: 0, color: "#00ff00", score: 0, alive: true, active: numPlayers === 2 };
+            players = [p1, p2];
+
+            ghosts = [];
+            for (let i = 0; i < numGhosts; i++) {
+                const def = ghostOrder[i];
+                const sp = ghostSpawnPoints[i];
+                ghosts.push({
+                    x: sp.x, y: sp.y, spawnX: sp.x, spawnY: sp.y,
+                    dx: 0, dy: -1,
+                    ai: def.ai, normalColor: def.normalColor, color: def.normalColor,
+                    state: "normal"
+                });
+            }
+
+            powerModeTimer = 0;
+            flashToggle = true;
+            gameOver = false;
+            victory = false;
+            gameStarted = true;
+
+            document.getElementById("p2ScoreBox").style.display = p2.active ? "inline" : "none";
+            document.getElementById("p2Controls").style.display = p2.active ? "block" : "none";
+            updateScoreDisplay();
+        }
+
+        // ---------------- Captura de Movimento ----------------
+
+        window.addEventListener("keydown", (e) => {
+            if (!gameStarted || gameOver) return;
+
+            // P1 (WASD)
+            if (e.key.toLowerCase() === "w") { p1.dx = 0; p1.dy = -1; }
+            if (e.key.toLowerCase() === "s") { p1.dx = 0; p1.dy = 1; }
+            if (e.key.toLowerCase() === "a") { p1.dx = -1; p1.dy = 0; }
+            if (e.key.toLowerCase() === "d") { p1.dx = 1; p1.dy = 0; }
+
+            // P2 (Setas)
+            if (p2.active) {
+                if (e.key === "ArrowUp") { p2.dx = 0; p2.dy = -1; }
+                if (e.key === "ArrowDown") { p2.dx = 0; p2.dy = 1; }
+                if (e.key === "ArrowLeft") { p2.dx = -1; p2.dy = 0; }
+                if (e.key === "ArrowRight") { p2.dx = 1; p2.dy = 0; }
+            }
+        });
+
+        function moveCharacter(char) {
+            let nextX = char.x + char.dx;
+            let nextY = char.y + char.dy;
+            if (map[nextY] && map[nextY][nextX] !== 1) {
+                char.x = nextX;
+                char.y = nextY;
+            }
+        }
+
+        // ---------------- Inteligência dos Fantasmas ----------------
+
+        // Busca em largura: devolve a primeira direção do caminho mais curto até o alvo
+        function bfsNextDir(startX, startY, targetX, targetY) {
+            if (startX === targetX && startY === targetY) return null;
+            const dirs = [{x:0,y:-1},{x:0,y:1},{x:-1,y:0},{x:1,y:0}];
+            const visited = new Set([startX + "," + startY]);
+            const queue = [{x:startX, y:startY, firstDir:null}];
+
+            while (queue.length) {
+                const cur = queue.shift();
+                if (cur.x === targetX && cur.y === targetY) return cur.firstDir;
+
+                for (const d of dirs) {
+                    const nx = cur.x + d.x, ny = cur.y + d.y;
+                    const key = nx + "," + ny;
+                    if (map[ny] && map[ny][nx] !== 1 && !visited.has(key)) {
+                        visited.add(key);
+                        queue.push({x: nx, y: ny, firstDir: cur.firstDir || d});
+                    }
+                }
+            }
+            return null;
+        }
+
+        function getNearestPlayer(gx, gy) {
+            const activePlayers = players.filter(p => p.active && p.alive);
+            if (activePlayers.length === 0) return null;
+
+            let nearest = activePlayers[0];
+            let minDist = Infinity;
+            for (const p of activePlayers) {
+                const dist = Math.abs(p.x - gx) + Math.abs(p.y - gy);
+                if (dist < minDist) { minDist = dist; nearest = p; }
+            }
+            return nearest;
+        }
+
+        function getAheadTile(player, tilesAhead) {
+            let tx = Math.max(0, Math.min(colCount - 1, player.x + player.dx * tilesAhead));
+            let ty = Math.max(0, Math.min(rowCount - 1, player.y + player.dy * tilesAhead));
+            if (map[ty] && map[ty][tx] !== 1) return { x: tx, y: ty };
+            return { x: player.x, y: player.y };
+        }
+
+        // Define o alvo de cada fantasma de acordo com seu nível de inteligência
+        function getGhostTarget(ghost) {
+            const nearest = getNearestPlayer(ghost.x, ghost.y);
+            if (!nearest) return null;
+
+            switch (ghost.ai) {
+                case "red": // Persegue diretamente a posição atual do jogador
+                    return { x: nearest.x, y: nearest.y };
+
+                case "pink": // O mais inteligente: tenta interceptar bem na frente do jogador
+                    return getAheadTile(nearest, 4);
+
+                case "blue": // Esperto: intercepta com previsão moderada
+                    return getAheadTile(nearest, 2);
+
+                case "orange": { // O menos inteligente: só persegue se estiver perto, senão vagueia
+                    const dist = Math.abs(nearest.x - ghost.x) + Math.abs(nearest.y - ghost.y);
+                    if (dist <= 4 && Math.random() < 0.5) return { x: nearest.x, y: nearest.y };
+                    return null;
+                }
+            }
+            return null;
+        }
+
+        function moveGhost(ghost) {
+            const dirs = [{x:0,y:-1},{x:0,y:1},{x:-1,y:0},{x:1,y:0}];
+            const validMoves = dirs.filter(d => map[ghost.y + d.y] && map[ghost.y + d.y][ghost.x + d.x] !== 1);
+            if (validMoves.length === 0) return;
+
+            let chosenDir = null;
+
+            if (ghost.state === "eaten") {
+                // Volta correndo para o ponto de origem
+                if (ghost.x === ghost.spawnX && ghost.y === ghost.spawnY) {
+                    ghost.state = (powerModeTimer > 0) ? "frightened" : "normal";
+                } else {
+                    chosenDir = bfsNextDir(ghost.x, ghost.y, ghost.spawnX, ghost.spawnY);
+                }
+            } else if (ghost.state === "frightened") {
+                // Movimento aleatório (assustado), evitando voltar no mesmo caminho
+                const moves = validMoves.filter(d => !(d.x === -ghost.dx && d.y === -ghost.dy));
+                const pool = moves.length ? moves : validMoves;
+                chosenDir = pool[Math.floor(Math.random() * pool.length)];
+            } else {
+                const target = getGhostTarget(ghost);
+                chosenDir = target ? bfsNextDir(ghost.x, ghost.y, target.x, target.y) : null;
+            }
+
+            if (!chosenDir) {
+                const moves = validMoves.filter(d => !(d.x === -ghost.dx && d.y === -ghost.dy));
+                const pool = moves.length ? moves : validMoves;
+                chosenDir = pool[Math.floor(Math.random() * pool.length)];
+            }
+
+            ghost.dx = chosenDir.x;
+            ghost.dy = chosenDir.y;
+            ghost.x += ghost.dx;
+            ghost.y += ghost.dy;
+        }
+
+        // ---------------- Regras do Jogo ----------------
+
+        function updateScoreDisplay() {
+            document.getElementById("p1Score").innerText = p1.score;
+            document.getElementById("p2Score").innerText = p2.score;
+        }
+
+        function eatPellet(player) {
+            if (!player.active || !player.alive) return;
+
+            let cell = map[player.y][player.x];
+
+            if (cell === 0) { // Pastilha Comum
+                map[player.y][player.x] = 2;
+                player.score += 10;
+            } else if (cell === 3) { // Pastilha de Poder
+                map[player.y][player.x] = 2;
+                player.score += 50;
+                powerModeTimer = 35; // Ativa o modo por cerca de 35 rotações
+            }
+
+            updateScoreDisplay();
+        }
+
+        function checkGhostCollision(player) {
+            if (!player.active || !player.alive) return;
+
+            for (const ghost of ghosts) {
+                if (ghost.x !== player.x || ghost.y !== player.y) continue;
+                if (ghost.state === "eaten") continue;
+
+                if (powerModeTimer > 0) {
+                    // Jogador come o Fantasma
+                    player.score += 200;
+                    updateScoreDisplay();
+                    ghost.state = "eaten";
+                } else {
+                    // Fantasma mata o Jogador
+                    player.alive = false;
+                }
+            }
+        }
+
+        function checkWinCondition() {
+            for (let r = 0; r < rowCount; r++) {
+                for (let c = 0; c < colCount; c++) {
+                    if (map[r][c] === 0 || map[r][c] === 3) return false;
+                }
+            }
+            return true;
+        }
+
+        function update() {
+            if (!gameStarted || gameOver) return;
+
+            // Timer do modo de poder
+            if (powerModeTimer > 0) {
+                powerModeTimer--;
+                ghosts.forEach(g => { if (g.state !== "eaten") g.state = "frightened"; });
+                ghosts.forEach(g => {
+                    if (g.state === "frightened") {
+                        g.color = (powerModeTimer < 10 && flashToggle) ? "white" : "#2121de";
+                    }
+                });
+            } else {
+                ghosts.forEach(g => {
+                    if (g.state === "frightened") g.state = "normal";
+                    if (g.state === "normal") g.color = g.normalColor;
+                });
+            }
+            flashToggle = !flashToggle;
+            mouthToggle = !mouthToggle;
+
+            if (p1.active) moveCharacter(p1);
+            if (p2.active) moveCharacter(p2);
+            ghosts.forEach(moveGhost);
+
+            eatPellet(p1);
+            eatPellet(p2);
+
+            checkGhostCollision(p1);
+            checkGhostCollision(p2);
+
+            const activePlayers = players.filter(p => p.active);
+            if (activePlayers.every(p => !p.alive)) {
+                gameOver = true;
+                victory = false;
+            }
+
+            if (checkWinCondition()) {
+                gameOver = true;
+                victory = true;
+            }
+        }
+
+        // ---------------- Desenho ----------------
+
+        function drawCircle(x, y, radius, color) {
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawPacman(player) {
+            if (!player.active || !player.alive) return;
+
+            const cx = player.x * tileSize + tileSize / 2;
+            const cy = player.y * tileSize + tileSize / 2;
+            const radius = tileSize / 2 - 4;
+
+            let angle = 0;
+            if (player.dx === -1) angle = Math.PI;
+            else if (player.dy === -1) angle = -Math.PI / 2;
+            else if (player.dy === 1) angle = Math.PI / 2;
+
+            const mouth = mouthToggle ? 0.25 * Math.PI : 0.02 * Math.PI;
+
+            ctx.fillStyle = player.color;
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, angle + mouth, angle - mouth + 2 * Math.PI, false);
+            ctx.lineTo(cx, cy);
+            ctx.fill();
+        }
+
+        function drawGhost(ghost) {
+            const gx = ghost.x * tileSize + 4;
+            const gy = ghost.y * tileSize + 4;
+            const gw = tileSize - 8;
+            const cx = gx + gw / 2;
+            const cy = gy + gw / 2;
+
+            if (ghost.state !== "eaten") {
+                ctx.fillStyle = ghost.color;
+                ctx.beginPath();
+                ctx.arc(cx, cy, gw / 2, Math.PI, 0, false);
+                ctx.lineTo(gx + gw, gy + gw);
+                ctx.lineTo(gx + gw * 0.75, gy + gw * 0.75);
+                ctx.lineTo(gx + gw * 0.5, gy + gw);
+                ctx.lineTo(gx + gw * 0.25, gy + gw * 0.75);
+                ctx.lineTo(gx, gy + gw);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // Olhos (também usados como "fantasma comido" voltando para casa)
+            const eyeOffsetX = gw * 0.22;
+            const eyeY = cy - gw * 0.05;
+            const eyeRadius = gw * 0.14;
+            const pupilRadius = gw * 0.07;
+            const lookX = ghost.dx * pupilRadius * 0.6;
+            const lookY = ghost.dy * pupilRadius * 0.6;
+
+            drawCircle(cx - eyeOffsetX, eyeY, eyeRadius, "white");
+            drawCircle(cx + eyeOffsetX, eyeY, eyeRadius, "white");
+            drawCircle(cx - eyeOffsetX + lookX, eyeY + lookY, pupilRadius, "#003399");
+            drawCircle(cx + eyeOffsetX + lookX, eyeY + lookY, pupilRadius, "#003399");
+        }
+
+        function draw() {
+            if (!gameStarted) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Desenha o Labirinto e Pastilhas
+            for (let r = 0; r < rowCount; r++) {
+                for (let c = 0; c < colCount; c++) {
+                    let tileX = c * tileSize + tileSize / 2;
+                    let tileY = r * tileSize + tileSize / 2;
+
+                    if (map[r][c] === 1) {
+                        ctx.fillStyle = "blue";
+                        ctx.fillRect(c * tileSize, r * tileSize, tileSize, tileSize);
+                    } else if (map[r][c] === 0) {
+                        drawCircle(tileX, tileY, 4, "#ffb8ae"); // Normal
+                    } else if (map[r][c] === 3) {
+                        if (flashToggle) drawCircle(tileX, tileY, 8, "#ffb8ae"); // Energizador
+                    }
+                }
+            }
+
+            drawPacman(p1);
+            drawPacman(p2);
+            ghosts.forEach(drawGhost);
+
+            // Telas Finais
+            if (gameOver) {
+                ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = "white";
+                ctx.font = "24px 'Courier New'";
+                ctx.textAlign = "center";
+
+                if (victory) {
+                    ctx.fillText("VITÓRIA!", canvas.width / 2, canvas.height / 2);
+                } else {
+                    ctx.fillText("GAME OVER!", canvas.width / 2, canvas.height / 2);
+                }
+                ctx.font = "14px 'Courier New'";
+                ctx.fillText("Clique em \"Voltar ao Menu\" para jogar de novo", canvas.width / 2, canvas.height / 2 + 40);
+            }
+        }
+
+        setInterval(() => {
+            update();
+            draw();
+        }, 180);
+    </script>
+</body>
+</html>
